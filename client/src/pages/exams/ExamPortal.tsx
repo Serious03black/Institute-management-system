@@ -38,32 +38,122 @@ interface Answer {
 }
 
 const examApi = axios.create({ baseURL: '/api/v1/exam', withCredentials: true });
+const ACTIVE_EXAM_KEY = 'ims_active_exam_session';
 
 // ======= MAIN EXAM PORTAL =======
 export function ExamPortal() {
-  const [phase, setPhase] = useState<'login' | 'home' | 'exam'>('login');
+  const [phase, setPhase] = useState<'checking' | 'login' | 'home' | 'exam'>('checking');
   const [student, setStudent] = useState<StudentInfo | null>(null);
   const [moduleStatuses, setModuleStatuses] = useState<ModuleStatus[]>([]);
   const [activeAttemptId, setActiveAttemptId] = useState('');
   const [activeModuleTitle, setActiveModuleTitle] = useState('');
 
+  // Check auth and restore exam session on initial load or browser refresh
+  useEffect(() => {
+    examApi
+      .get('/access/me')
+      .then((r) => {
+        if (r.data.success) {
+          const s: StudentInfo = r.data.data.student;
+          const ms: ModuleStatus[] = r.data.data.moduleStatuses;
+          setStudent(s);
+          setModuleStatuses(ms);
+
+          // 1. Check if user was inside an active exam session before refresh
+          const savedSession = sessionStorage.getItem(ACTIVE_EXAM_KEY);
+          if (savedSession) {
+            try {
+              const { attemptId, moduleTitle } = JSON.parse(savedSession);
+              const matchingMod = ms.find(
+                (m) => m.status === 'IN_PROGRESS' && (m.attemptId === attemptId || m.moduleId.title === moduleTitle)
+              );
+              if (matchingMod && (matchingMod.attemptId || attemptId)) {
+                const targetAttemptId = matchingMod.attemptId || attemptId;
+                setActiveAttemptId(targetAttemptId);
+                setActiveModuleTitle(matchingMod.moduleId.title || moduleTitle);
+                setPhase('exam');
+                return;
+              }
+            } catch {
+              sessionStorage.removeItem(ACTIVE_EXAM_KEY);
+            }
+          }
+
+          // 2. If no saved session (or after cache clear), but an in-progress exam exists:
+          const inProgressMod = ms.find((m) => m.status === 'IN_PROGRESS' && m.attemptId);
+          if (inProgressMod && inProgressMod.attemptId) {
+            setActiveAttemptId(inProgressMod.attemptId);
+            setActiveModuleTitle(inProgressMod.moduleId.title);
+            sessionStorage.setItem(
+              ACTIVE_EXAM_KEY,
+              JSON.stringify({ attemptId: inProgressMod.attemptId, moduleTitle: inProgressMod.moduleId.title })
+            );
+            setPhase('exam');
+            return;
+          }
+
+          setPhase('home');
+        } else {
+          setPhase('login');
+        }
+      })
+      .catch(() => {
+        setPhase('login');
+      });
+  }, []);
+
   const handleLogin = (s: StudentInfo, ms: ModuleStatus[]) => {
     setStudent(s);
     setModuleStatuses(ms);
-    setPhase('home');
+
+    // If student has an in-progress exam, resume directly into it
+    const inProgressMod = ms.find((m) => m.status === 'IN_PROGRESS' && m.attemptId);
+    if (inProgressMod && inProgressMod.attemptId) {
+      handleStartExam(inProgressMod.attemptId, inProgressMod.moduleId.title);
+    } else {
+      setPhase('home');
+    }
   };
 
   const handleStartExam = (attemptId: string, moduleTitle: string) => {
     setActiveAttemptId(attemptId);
     setActiveModuleTitle(moduleTitle);
+    sessionStorage.setItem(ACTIVE_EXAM_KEY, JSON.stringify({ attemptId, moduleTitle }));
     setPhase('exam');
   };
 
+  const handleExamDone = () => {
+    sessionStorage.removeItem(ACTIVE_EXAM_KEY);
+    setActiveAttemptId('');
+    setActiveModuleTitle('');
+    // Refresh student and module data
+    examApi
+      .get('/access/me')
+      .then((r) => {
+        if (r.data.success) {
+          setStudent(r.data.data.student);
+          setModuleStatuses(r.data.data.moduleStatuses);
+        }
+      })
+      .catch(() => {});
+    setPhase('home');
+  };
+
   const handleLogout = () => {
+    sessionStorage.removeItem(ACTIVE_EXAM_KEY);
     document.cookie = 'examToken=; Max-Age=0; path=/';
     setPhase('login');
     setStudent(null);
   };
+
+  if (phase === 'checking') {
+    return (
+      <div className="min-h-screen bg-[#070b14] flex flex-col items-center justify-center gap-3 text-slate-300">
+        <div className="w-10 h-10 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+        <p className="text-xs text-slate-400">Verifying examination session...</p>
+      </div>
+    );
+  }
 
   if (phase === 'login') return <ExamLogin onLogin={handleLogin} />;
   if (phase === 'exam')
@@ -71,7 +161,7 @@ export function ExamPortal() {
       <ExamScreen
         attemptId={activeAttemptId}
         moduleTitle={activeModuleTitle}
-        onDone={() => setPhase('home')}
+        onDone={handleExamDone}
       />
     );
   return (
@@ -90,16 +180,6 @@ function ExamLogin({ onLogin }: { onLogin: (s: StudentInfo, ms: ModuleStatus[]) 
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  // Auto-check if already logged in
-  useEffect(() => {
-    examApi
-      .get('/access/me')
-      .then((r) => {
-        if (r.data.success) onLogin(r.data.data.student, r.data.data.moduleStatuses);
-      })
-      .catch(() => {});
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -220,7 +300,16 @@ function ExamHome({
       const { data } = await examApi.post('/attempts/start', { moduleId: mod.moduleId.moduleId });
       onStartExam(data.data.attemptId, mod.moduleId.title);
     } catch (e: unknown) {
-      const err = e as { response?: { data?: { message?: string } } };
+      const err = e as {
+        response?: {
+          status?: number;
+          data?: { message?: string; data?: { attemptId?: string } };
+        };
+      };
+      if (err.response?.status === 409 && err.response?.data?.data?.attemptId) {
+        onStartExam(err.response.data.data.attemptId, mod.moduleId.title);
+        return;
+      }
       toast.error(err.response?.data?.message || 'Failed to start examination');
     } finally {
       setStarting('');
@@ -385,26 +474,56 @@ function ExamScreen({
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [submitted]);
 
+  // Prevent accidental refresh or tab close
+  useEffect(() => {
+    if (submitted) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [submitted]);
+
   // Load attempt
   useEffect(() => {
+    if (!attemptId) {
+      toast.error('No valid attempt identifier found');
+      setLoading(false);
+      return;
+    }
     examApi
       .get(`/attempts/${attemptId}`)
       .then((r) => {
         const attempt = r.data.data;
-        setQuestions(attempt.selectedQuestions || []);
+        const normalizedQuestions = (attempt.selectedQuestions || []).map((q: any) => ({
+          ...q,
+          questionId: String(q.questionId || q._id || ''),
+        }));
+        setQuestions(normalizedQuestions);
         setDeadline(new Date(attempt.deadline));
         setTimeLeft(Math.max(0, Math.floor((new Date(attempt.deadline).getTime() - Date.now()) / 1000)));
 
         const savedAnswers: Record<string, Answer> = {};
-        (attempt.answers || []).forEach((a: Answer) => {
-          savedAnswers[a.questionId] = a;
+        (attempt.answers || []).forEach((a: any) => {
+          const qId = String(a.questionId || '');
+          if (qId) {
+            savedAnswers[qId] = {
+              questionId: qId,
+              selectedOption: a.selectedOption,
+              codeAnswer: a.codeAnswer,
+            };
+          }
         });
         setAnswers(savedAnswers);
         if (['SUBMITTED', 'AUTO_SUBMITTED', 'EVALUATED'].includes(attempt.attemptStatus)) {
           setSubmitted(true);
         }
       })
-      .catch(() => toast.error('Failed to load examination attempt'))
+      .catch((err) => {
+        const msg = err.response?.data?.message || 'Failed to load examination attempt';
+        toast.error(msg);
+      })
       .finally(() => setLoading(false));
   }, [attemptId]);
 
@@ -449,6 +568,14 @@ function ExamScreen({
       ...prev,
       [questionId]: { ...prev[questionId], questionId, [field]: value },
     }));
+
+    if (field === 'selectedOption') {
+      examApi
+        .patch(`/attempts/${attemptId}/answers`, {
+          answers: [{ questionId, selectedOption: value }],
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSubmit = async (auto = false) => {

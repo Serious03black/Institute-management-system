@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth';
 import { ExamAttempt } from '../models/ExamAttempt';
 import { PracticalEvaluation } from '../models/PracticalEvaluation';
@@ -40,7 +41,11 @@ export const submitPracticalEvaluation = async (req: AuthRequest, res: Response)
     const { attemptId } = req.params;
     const { questionEvaluations } = req.body;
 
-    const attempt = await ExamAttempt.findOne({ attemptId });
+    const attempt = await ExamAttempt.findOne(
+      mongoose.Types.ObjectId.isValid(attemptId)
+        ? { $or: [{ attemptId }, { _id: attemptId }] }
+        : { attemptId }
+    );
     if (!attempt) {
       res.status(404).json({ success: false, message: 'Attempt not found' });
       return;

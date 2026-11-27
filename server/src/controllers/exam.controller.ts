@@ -182,6 +182,20 @@ export const getExamStudentInfo = async (req: AuthRequest, res: Response): Promi
     // Get exam status for each module
     const moduleStatuses = await Promise.all(
       student.enrollment.moduleIds.map(async (modId) => {
+        // Auto-submit any expired in-progress attempt
+        const expired = await ExamAttempt.findOne({
+          studentId: student._id,
+          moduleId: modId,
+          attemptStatus: 'IN_PROGRESS',
+          deadline: { $lte: new Date() },
+        });
+        if (expired) {
+          expired.attemptStatus = 'AUTO_SUBMITTED';
+          expired.submissionTime = expired.deadline;
+          await expired.save();
+          await evaluateObjective(expired._id.toString());
+        }
+
         const latestAttempt = await ExamAttempt.findOne({
           studentId: student._id,
           moduleId: modId,
@@ -198,7 +212,7 @@ export const getExamStudentInfo = async (req: AuthRequest, res: Response): Promi
         return {
           moduleId: modId,
           status: inProgress ? 'IN_PROGRESS' : latestAttempt ? 'COMPLETED' : 'PENDING',
-          attemptId: inProgress?._id || latestAttempt?._id,
+          attemptId: inProgress ? inProgress.attemptId : latestAttempt ? latestAttempt.attemptId : undefined,
         };
       })
     );
@@ -233,6 +247,20 @@ export const startExam = async (req: AuthRequest, res: Response): Promise<void> 
     if (!isEnrolled) {
       res.status(403).json({ success: false, message: 'Student is not enrolled in this module' });
       return;
+    }
+
+    // Auto-submit any expired in-progress attempt for this student and module
+    const expiredAttempt = await ExamAttempt.findOne({
+      studentId: student._id,
+      moduleId: module._id,
+      attemptStatus: 'IN_PROGRESS',
+      deadline: { $lte: new Date() },
+    });
+    if (expiredAttempt) {
+      expiredAttempt.attemptStatus = 'AUTO_SUBMITTED';
+      expiredAttempt.submissionTime = expiredAttempt.deadline;
+      await expiredAttempt.save();
+      await evaluateObjective(expiredAttempt._id.toString());
     }
 
     // Check for active attempt
@@ -357,10 +385,19 @@ export const startExam = async (req: AuthRequest, res: Response): Promise<void> 
   }
 };
 
+// Helper: robust attempt lookup by custom attemptId or MongoDB _id
+const findAttempt = (id: string) => {
+  return ExamAttempt.findOne(
+    mongoose.Types.ObjectId.isValid(id)
+      ? { $or: [{ attemptId: id }, { _id: id }] }
+      : { attemptId: id }
+  );
+};
+
 export const getAttempt = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const examStudent = req.examStudent!;
-    const attempt = await ExamAttempt.findOne({ attemptId: req.params.id });
+    const attempt = await findAttempt(req.params.id);
     if (!attempt) {
       res.status(404).json({ success: false, message: 'Attempt not found' });
       return;
@@ -387,7 +424,7 @@ export const saveAnswers = async (req: AuthRequest, res: Response): Promise<void
     const examStudent = req.examStudent!;
     const { answers } = req.body; // Array of { questionId, selectedOption?, codeAnswer? }
 
-    const attempt = await ExamAttempt.findOne({ attemptId: req.params.id });
+    const attempt = await findAttempt(req.params.id);
     if (!attempt) {
       res.status(404).json({ success: false, message: 'Attempt not found' });
       return;
@@ -432,7 +469,7 @@ export const saveAnswers = async (req: AuthRequest, res: Response): Promise<void
 export const submitExam = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const examStudent = req.examStudent!;
-    const attempt = await ExamAttempt.findOne({ attemptId: req.params.id });
+    const attempt = await findAttempt(req.params.id);
     if (!attempt) {
       res.status(404).json({ success: false, message: 'Attempt not found' });
       return;
