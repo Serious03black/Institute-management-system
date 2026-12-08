@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, CheckCircle, XCircle, Clock, Code, Award, Check, Sparkles, RefreshCw } from 'lucide-react';
+import { Search, CheckCircle, XCircle, Clock, Code, Award, Check, Sparkles, RefreshCw, AlertCircle } from 'lucide-react';
 import { PageHeader, Badge, Card, Spinner, ErrorMessage } from '../../components/ui/Cards';
 import { Table, Pagination } from '../../components/ui/Table';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import api from '../../services/api';
-import type { ExamAttempt, ModuleResult, Student } from '../../types';
+import type { ExamAttempt, ModuleResult, Student, ReexamAuthorization, ReexamEligibleModule } from '../../types';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 
@@ -589,107 +589,445 @@ function PracticalEvalTab() {
 }
 
 function ReexamTab() {
-  const [studentId, setStudentId] = useState('');
-  const [failedResults, setFailedResults] = useState<ModuleResult[]>([]);
+  const [query, setQuery] = useState('');
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [modules, setModules] = useState<ReexamEligibleModule[]>([]);
+  const [matchingStudents, setMatchingStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(false);
-  const [authorizeLoading, setAuthorizeLoading] = useState('');
 
-  const search = async () => {
-    if (!studentId.trim()) return;
-    setLoading(true);
-    setFailedResults([]);
+  // Modal state for re-assigning exam with mandatory reason
+  const [modalMod, setModalMod] = useState<ReexamEligibleModule | null>(null);
+  const [reason, setReason] = useState('');
+  const [authorizeLoading, setAuthorizeLoading] = useState(false);
+
+  // Re-exam authorization history
+  const [history, setHistory] = useState<ReexamAuthorization[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [revokingId, setRevokingId] = useState('');
+
+  const fetchHistory = useCallback(async () => {
+    setHistoryLoading(true);
     try {
-      const { data } = await api.get('/results/reexams/eligible', { params: { studentId } });
-      setFailedResults(data.data || []);
+      const { data } = await api.get('/results/reexams', { params: { page: 1, limit: 15 } });
+      setHistory(data.data || []);
     } catch {
-      toast.error('Error finding re-exam eligible records');
+      /* ignore */
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
+
+  const loadStudentModules = async (targetStudentId: string) => {
+    setLoading(true);
+    setSelectedStudent(null);
+    setModules([]);
+    setMatchingStudents([]);
+    try {
+      const { data } = await api.get('/results/reexams/eligible', {
+        params: { studentId: targetStudentId.trim() },
+      });
+      setSelectedStudent(data.data.student);
+      setModules(data.data.modules || []);
+    } catch {
+      // Fallback: search students by name or partial ID
+      try {
+        const { data: studentRes } = await api.get('/students', {
+          params: { search: targetStudentId.trim(), limit: 10 },
+        });
+        const list: Student[] = studentRes.data || [];
+        if (list.length === 1) {
+          const { data } = await api.get('/results/reexams/eligible', {
+            params: { studentId: list[0].studentId },
+          });
+          setSelectedStudent(data.data.student);
+          setModules(data.data.modules || []);
+        } else if (list.length > 1) {
+          setMatchingStudents(list);
+        } else {
+          toast.error('No student found matching that ID or name');
+        }
+      } catch {
+        toast.error('Failed to search student exam records');
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const authorize = async (result: ModuleResult) => {
-    const student = result.studentId as Student;
-    const module = result.moduleId as { moduleId: string; title: string };
-    setAuthorizeLoading(result._id);
+  const search = () => {
+    if (!query.trim()) return;
+    loadStudentModules(query);
+  };
+
+  const openReassignModal = (mod: ReexamEligibleModule) => {
+    setModalMod(mod);
+    setReason('');
+  };
+
+  const confirmAuthorize = async () => {
+    if (!selectedStudent || !modalMod) return;
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      toast.error('Please enter a reason for re-assigning the exam');
+      return;
+    }
+    setAuthorizeLoading(true);
     try {
       await api.post('/results/reexams', {
-        studentId: student.studentId,
-        moduleId: module.moduleId,
+        studentId: selectedStudent.studentId,
+        moduleId: modalMod.module.moduleId,
+        reason: trimmedReason,
       });
-      toast.success(`Re-exam authorized for ${module.title}`);
-      search();
+      toast.success(`Re-exam assigned for ${modalMod.module.title}`);
+      setModalMod(null);
+      setReason('');
+      await Promise.all([loadStudentModules(selectedStudent.studentId), fetchHistory()]);
     } catch (e: unknown) {
       const err = e as { response?: { data?: { message?: string } } };
       toast.error(err.response?.data?.message || 'Failed to authorize re-exam');
     } finally {
-      setAuthorizeLoading('');
+      setAuthorizeLoading(false);
     }
   };
 
+  const revokeAuthorization = async (authId: string) => {
+    setRevokingId(authId);
+    try {
+      await api.delete(`/results/reexams/${authId}`);
+      toast.success('Re-exam authorization revoked');
+      if (selectedStudent) {
+        await loadStudentModules(selectedStudent.studentId);
+      }
+      await fetchHistory();
+    } catch (e: unknown) {
+      const err = e as { response?: { data?: { message?: string } } };
+      toast.error(err.response?.data?.message || 'Failed to revoke authorization');
+    } finally {
+      setRevokingId('');
+    }
+  };
+
+  const presetReasons = [
+    'Technical / network interruption during exam',
+    'Score improvement request',
+    'Medical or personal emergency',
+    'Re-evaluation requested by faculty',
+  ];
+
   return (
-    <div className="space-y-5 max-w-3xl">
+    <div className="space-y-6 max-w-4xl">
       <Card className="p-6">
-        <h3 className="text-base font-bold text-white font-heading mb-1">Re-Examination Authorization</h3>
+        <h3 className="text-base font-bold text-white font-heading mb-1">Re-Assign Exam / Re-Exam Authorization</h3>
         <p className="text-xs text-slate-400 mb-4">
-          Students who scored below the passing mark can be authorized for a re-examination attempt
+          Search any student by ID or name to re-assign a completed module exam (whether passed, failed, or pending review) with a mandatory reason.
         </p>
         <div className="flex gap-2.5">
           <div className="flex-1 relative">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
-              value={studentId}
-              onChange={(e) => setStudentId(e.target.value)}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && search()}
-              placeholder="Enter Student ID..."
+              placeholder="Enter Student ID or Name (e.g. STU268932)..."
               className="w-full pl-10 pr-4 py-2.5 bg-slate-950/70 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
             />
           </div>
           <Button onClick={search} loading={loading} variant="gradient">
-            Search
+            Search Student
           </Button>
         </div>
+
+        {/* Multiple student matches picker */}
+        {matchingStudents.length > 0 && (
+          <div className="mt-4 pt-4 border-t border-white/5 space-y-2">
+            <p className="text-xs text-slate-400">Multiple students found — select one:</p>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {matchingStudents.map((st) => (
+                <button
+                  key={st._id}
+                  onClick={() => {
+                    setQuery(st.studentId);
+                    loadStudentModules(st.studentId);
+                  }}
+                  className="text-left p-3 rounded-xl bg-white/[0.03] hover:bg-indigo-500/10 border border-white/10 hover:border-indigo-500/40 transition-all cursor-pointer"
+                >
+                  <p className="text-xs font-bold text-white">{st.personalInfo?.name}</p>
+                  <p className="text-[11px] font-mono text-indigo-400">{st.studentId}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </Card>
 
-      {failedResults.length > 0 ? (
-        <div className="space-y-3">
-          <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-            {failedResults.length} module(s) eligible for re-exam attempt:
-          </p>
-          {failedResults.map((result) => {
-            const student = result.studentId as Student;
-            const module = result.moduleId as { title: string; moduleId: string };
-            return (
-              <Card key={result._id} className="p-5 flex items-center justify-between">
-                <div>
-                  <h4 className="font-bold text-white text-sm font-heading">{module?.title}</h4>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {student.personalInfo?.name} · <span className="font-mono text-indigo-400">{student.studentId}</span>
-                  </p>
-                  <p className="text-xs text-rose-400 font-semibold mt-1.5">
-                    Previous Score: {result.totalMarks} / {result.maximumMarks} (Passing: {result.passingMarks})
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="gradient"
-                  onClick={() => authorize(result)}
-                  loading={authorizeLoading === result._id}
-                  icon={<RefreshCw className="w-3.5 h-3.5" />}
-                >
-                  Authorize Re-Exam
-                </Button>
+      {/* Selected Student Modules */}
+      {selectedStudent && (
+        <div className="space-y-4">
+          <Card className="p-5 flex items-center justify-between">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm shadow-md">
+                {selectedStudent.personalInfo?.name?.charAt(0) || 'S'}
+              </div>
+              <div>
+                <h4 className="font-bold text-white text-sm font-heading">{selectedStudent.personalInfo?.name}</h4>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  <span className="font-mono text-indigo-400">{selectedStudent.studentId}</span>
+                  {' · '}
+                  {selectedStudent.enrollment?.courseTitleSnapshot}
+                </p>
+              </div>
+            </div>
+            <Badge variant={selectedStudent.status === 'CURRENT' ? 'success' : selectedStudent.status === 'CANCELLED' ? 'danger' : 'info'} dot>
+              {selectedStudent.status}
+            </Badge>
+          </Card>
+
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+              Enrolled Course Modules ({modules.length})
+            </p>
+            {modules.length === 0 ? (
+              <Card className="p-6 text-center text-xs text-slate-400">
+                No modules are enrolled for this student.
               </Card>
-            );
-          })}
+            ) : (
+              modules.map((item) => {
+                const statusBadge =
+                  item.pendingAuthorization
+                    ? { variant: 'info' as const, label: 'RE-EXAM PENDING' }
+                    : item.hasActiveAttempt
+                    ? { variant: 'warning' as const, label: 'IN PROGRESS' }
+                    : item.resultStatus === 'PASS'
+                    ? { variant: 'success' as const, label: 'PASS' }
+                    : item.resultStatus === 'FAIL'
+                    ? { variant: 'danger' as const, label: 'FAIL' }
+                    : item.resultStatus === 'PENDING_REVIEW'
+                    ? { variant: 'warning' as const, label: 'PENDING REVIEW' }
+                    : { variant: 'default' as const, label: 'NOT ATTEMPTED' };
+
+                return (
+                  <Card key={item.module._id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="font-bold text-white text-sm font-heading">{item.module.title}</h4>
+                        <span className="font-mono text-[10px] text-slate-400">({item.module.moduleId})</span>
+                        <Badge variant={statusBadge.variant} dot>
+                          {statusBadge.label}
+                        </Badge>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+                        {item.totalMarks !== null && item.maximumMarks !== null ? (
+                          <span>
+                            Score:{' '}
+                            <strong className={item.resultStatus === 'PASS' ? 'text-emerald-400' : 'text-rose-400'}>
+                              {item.totalMarks} / {item.maximumMarks}
+                            </strong>{' '}
+                            (Passing: {item.passingMarks})
+                          </span>
+                        ) : (
+                          <span>Attempts taken: {item.attemptCount}</span>
+                        )}
+                        {item.lastAttemptType && (
+                          <span className="text-[11px] text-slate-500">
+                            Last attempt: {item.lastAttemptType} ({item.lastAttemptStatus?.replace(/_/g, ' ')})
+                          </span>
+                        )}
+                      </div>
+
+                      {item.pendingAuthorization && (
+                        <div className="mt-1.5 px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-xs text-indigo-200">
+                          <span className="font-semibold text-indigo-300">Authorized Reason:</span>{' '}
+                          {item.pendingAuthorization.reason}
+                        </div>
+                      )}
+
+                      {!item.canAuthorize && !item.pendingAuthorization && item.ineligibleReason && (
+                        <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                          <AlertCircle className="w-3.5 h-3.5 text-slate-500" />
+                          <span>{item.ineligibleReason}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      {item.pendingAuthorization ? (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => revokeAuthorization(item.pendingAuthorization!._id)}
+                          loading={revokingId === item.pendingAuthorization._id}
+                        >
+                          Revoke
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="gradient"
+                          disabled={!item.canAuthorize}
+                          onClick={() => openReassignModal(item)}
+                          icon={<RefreshCw className="w-3.5 h-3.5" />}
+                        >
+                          Re-Assign Exam
+                        </Button>
+                      )}
+                    </div>
+                  </Card>
+                );
+              })
+            )}
+          </div>
         </div>
-      ) : studentId && !loading ? (
-        <div className="text-center py-12 text-slate-400 rounded-2xl bg-white/[0.02] border border-white/5">
-          <CheckCircle className="w-10 h-10 mx-auto mb-2 text-emerald-400" />
-          <p className="font-medium text-white text-xs">No Failed Modules Found</p>
-          <p className="text-[11px] text-slate-500 mt-0.5">This student has passed all attempted exams or has no eligible records</p>
+      )}
+
+      {/* Authorization History */}
+      <Card className="p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h4 className="text-sm font-bold text-white font-heading">Recent Re-Exam Authorizations</h4>
+            <p className="text-xs text-slate-400">Audit log of re-assigned exams and their reasons</p>
+          </div>
+          <Button size="sm" variant="secondary" onClick={fetchHistory} loading={historyLoading}>
+            Refresh
+          </Button>
         </div>
-      ) : null}
+
+        {history.length === 0 ? (
+          <div className="text-center py-8 text-xs text-slate-500">
+            No re-exam authorizations recorded yet.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {history.map((h) => {
+              const st = h.studentId as Student;
+              const mod = h.moduleId as { title: string; moduleId: string };
+              return (
+                <div
+                  key={h._id}
+                  className="p-3.5 rounded-xl bg-white/[0.02] border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-white">{st?.personalInfo?.name || 'Student'}</span>
+                      <span className="font-mono text-indigo-400 text-[11px]">{st?.studentId}</span>
+                      <span className="text-slate-500">→</span>
+                      <span className="text-slate-200 font-medium">{mod?.title}</span>
+                      <Badge
+                        variant={
+                          h.status === 'PENDING' ? 'info' : h.status === 'CONSUMED' ? 'success' : 'default'
+                        }
+                      >
+                        {h.status}
+                      </Badge>
+                    </div>
+                    <p className="text-slate-300">
+                      <span className="text-slate-500">Reason:</span> {h.reason}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Prior Standing: {h.previousResultStatus}
+                      {typeof h.previousScore === 'number' && typeof h.previousMaxMarks === 'number'
+                        ? ` (${h.previousScore}/${h.previousMaxMarks})`
+                        : ''}
+                      {' · '}
+                      By {h.authorizedBy} on {format(new Date(h.authorizedAt), 'dd MMM yyyy, HH:mm')}
+                    </p>
+                  </div>
+                  {h.status === 'PENDING' && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => revokeAuthorization(h._id)}
+                      loading={revokingId === h._id}
+                    >
+                      Revoke
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* Re-Assign Exam Reason Modal */}
+      <Modal
+        open={!!modalMod}
+        onClose={() => setModalMod(null)}
+        title={`Re-Assign Exam — ${modalMod?.module.title || ''}`}
+      >
+        {modalMod && selectedStudent && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs space-y-1">
+              <p className="text-slate-300">
+                Student: <strong className="text-white">{selectedStudent.personalInfo?.name}</strong>{' '}
+                <span className="font-mono text-indigo-400">({selectedStudent.studentId})</span>
+              </p>
+              <p className="text-slate-400">
+                Current Standing:{' '}
+                <strong
+                  className={
+                    modalMod.resultStatus === 'PASS'
+                      ? 'text-emerald-400'
+                      : modalMod.resultStatus === 'FAIL'
+                      ? 'text-rose-400'
+                      : 'text-amber-400'
+                  }
+                >
+                  {modalMod.resultStatus}
+                </strong>
+                {modalMod.totalMarks !== null && modalMod.maximumMarks !== null
+                  ? ` (${modalMod.totalMarks} / ${modalMod.maximumMarks})`
+                  : ''}
+              </p>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-300 mb-1.5 block">
+                Reason for Re-Assigning Exam <span className="text-rose-400">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Enter the reason for allowing this student to retake the exam..."
+                className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                autoFocus
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {presetReasons.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setReason(preset)}
+                    className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-indigo-500/15 border border-white/10 hover:border-indigo-500/30 text-[11px] text-slate-300 transition-colors cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-white/5">
+              <Button variant="secondary" onClick={() => setModalMod(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="gradient"
+                onClick={confirmAuthorize}
+                loading={authorizeLoading}
+                disabled={!reason.trim()}
+                icon={<RefreshCw className="w-3.5 h-3.5" />}
+              >
+                Authorize Re-Exam
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

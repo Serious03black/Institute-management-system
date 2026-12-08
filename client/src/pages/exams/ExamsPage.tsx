@@ -567,7 +567,14 @@ function ExamLogsTab() {
       key: 'type',
       header: 'Type',
       render: (a: ExamAttempt) => (
-        <Badge variant={a.attemptType === 'REEXAM' ? 'warning' : 'default'}>{a.attemptType}</Badge>
+        <div className="space-y-0.5">
+          <Badge variant={a.attemptType === 'REEXAM' ? 'warning' : 'default'}>{a.attemptType}</Badge>
+          {a.reexamReason && (
+            <p className="text-[10px] text-slate-400 max-w-[180px] truncate" title={a.reexamReason}>
+              {a.reexamReason}
+            </p>
+          )}
+        </div>
       ),
     },
     {

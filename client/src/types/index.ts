@@ -104,6 +104,7 @@ export interface ExamAttempt {
   courseId: string;
   moduleId: Module | string;
   attemptType: 'REGULAR' | 'REEXAM';
+  reexamReason?: string;
   selectedQuestions: SelectedQuestion[];
   questionOrder: string[];
   startTime: string;
@@ -187,6 +188,35 @@ export interface QuestionItem {
   status: 'ACTIVE' | 'INACTIVE';
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface ReexamAuthorization {
+  _id: string;
+  studentId: Student | string;
+  moduleId: Module | string;
+  reason: string;
+  authorizedBy: string;
+  authorizedAt: string;
+  status: 'PENDING' | 'CONSUMED' | 'CANCELLED';
+  attemptId?: string;
+  previousResultStatus: 'PASS' | 'FAIL' | 'PENDING_REVIEW' | 'NOT_ATTEMPTED';
+  previousScore?: number;
+  previousMaxMarks?: number;
+}
+
+export interface ReexamEligibleModule {
+  module: { _id: string; moduleId: string; title: string };
+  resultStatus: 'PASS' | 'FAIL' | 'PENDING_REVIEW' | 'NOT_ATTEMPTED';
+  totalMarks: number | null;
+  maximumMarks: number | null;
+  passingMarks: number | null;
+  attemptCount: number;
+  lastAttemptType: 'REGULAR' | 'REEXAM' | null;
+  lastAttemptStatus: string | null;
+  hasActiveAttempt: boolean;
+  pendingAuthorization: ReexamAuthorization | null;
+  canAuthorize: boolean;
+  ineligibleReason?: string;
 }
 
 export interface AuditLog {

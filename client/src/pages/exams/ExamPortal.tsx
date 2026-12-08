@@ -19,8 +19,9 @@ interface StudentInfo {
 
 interface ModuleStatus {
   moduleId: { _id: string; moduleId: string; title: string };
-  status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
+  status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'REEXAM_AUTHORIZED';
   attemptId?: string;
+  reexamReason?: string;
 }
 
 interface Question {
@@ -368,24 +369,29 @@ function ExamHome({
             {moduleStatuses.map((mod) => {
               const isCompleted = mod.status === 'COMPLETED';
               const isInProgress = mod.status === 'IN_PROGRESS';
+              const isReexam = mod.status === 'REEXAM_AUTHORIZED';
               return (
                 <div
                   key={mod.moduleId._id}
-                  className={`p-5 rounded-2xl border transition-all flex items-center justify-between ${
+                  className={`p-5 rounded-2xl border transition-all flex items-center justify-between gap-4 ${
                     isCompleted
                       ? 'bg-slate-900/40 border-white/5 opacity-80'
                       : isInProgress
                       ? 'bg-amber-950/20 border-amber-500/40 shadow-lg shadow-amber-500/10'
+                      : isReexam
+                      ? 'bg-purple-950/25 border-purple-500/40 shadow-lg shadow-purple-500/10'
                       : 'bg-slate-900/70 border-white/10 hover:border-indigo-500/40'
                   }`}
                 >
                   <div className="flex items-center gap-4">
                     <div
-                      className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 ${
                         isCompleted
                           ? 'bg-emerald-500/20 text-emerald-400'
                           : isInProgress
                           ? 'bg-amber-500/20 text-amber-400'
+                          : isReexam
+                          ? 'bg-purple-500/20 text-purple-300'
                           : 'bg-indigo-500/20 text-indigo-400'
                       }`}
                     >
@@ -398,17 +404,29 @@ function ExamHome({
                       )}
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <p className="font-bold text-white text-sm font-heading">{mod.moduleId.title}</p>
                         <span className="font-mono text-[10px] text-slate-400">({mod.moduleId.moduleId})</span>
+                        {isReexam && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                            Re-Exam Assigned
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-400 mt-0.5">
                         {isCompleted
                           ? 'Exam Completed • Graded or Pending Practical Review'
                           : isInProgress
                           ? 'Active Exam Session in Progress'
+                          : isReexam
+                          ? 'Re-Examination Authorized • Ready to Start'
                           : 'Ready to Begin Examination'}
                       </p>
+                      {isReexam && mod.reexamReason && (
+                        <p className="text-[11px] text-purple-300/80 mt-1">
+                          Reason: {mod.reexamReason}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -416,9 +434,11 @@ function ExamHome({
                     <button
                       onClick={() => startExam(mod)}
                       disabled={starting === mod.moduleId._id}
-                      className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer ${
+                      className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer flex-shrink-0 ${
                         isInProgress
                           ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                          : isReexam
+                          ? 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white'
                           : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white'
                       }`}
                     >
@@ -426,6 +446,8 @@ function ExamHome({
                         ? 'Loading...'
                         : isInProgress
                         ? 'Resume Test ↗'
+                        : isReexam
+                        ? 'Start Re-Exam →'
                         : 'Start Exam →'}
                     </button>
                   )}

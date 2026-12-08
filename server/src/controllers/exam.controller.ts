@@ -6,6 +6,7 @@ import { ExamCredential } from '../models/ExamCredential';
 import { Student } from '../models/Student';
 import { Module } from '../models/Module';
 import { ExamAttempt } from '../models/ExamAttempt';
+import { ReexamAuthorization } from '../models/ReexamAuthorization';
 import { Question } from '../models/Question';
 import { Settings } from '../models/Settings';
 import { writeAuditLog } from '../utils/auditLog';
@@ -209,10 +210,24 @@ export const getExamStudentInfo = async (req: AuthRequest, res: Response): Promi
           deadline: { $gt: new Date() },
         });
 
+        const pendingReexam = await ReexamAuthorization.findOne({
+          studentId: student._id,
+          moduleId: modId,
+          status: 'PENDING',
+        }).sort({ authorizedAt: -1 });
+
         return {
           moduleId: modId,
-          status: inProgress ? 'IN_PROGRESS' : latestAttempt ? 'COMPLETED' : 'PENDING',
+          status: inProgress
+            ? 'IN_PROGRESS'
+            : pendingReexam
+            ? 'REEXAM_AUTHORIZED'
+            : latestAttempt
+            ? 'COMPLETED'
+            : 'PENDING',
           attemptId: inProgress ? inProgress.attemptId : latestAttempt ? latestAttempt.attemptId : undefined,
+          attemptType: inProgress?.attemptType || latestAttempt?.attemptType,
+          reexamReason: pendingReexam?.reason,
         };
       })
     );
@@ -280,20 +295,31 @@ export const startExam = async (req: AuthRequest, res: Response): Promise<void> 
       return;
     }
 
-    // Check if already completed
+    // Check if already completed — requires pending re-exam authorization
     const completedAttempt = await ExamAttempt.findOne({
       studentId: student._id,
       moduleId: module._id,
       attemptStatus: { $in: ['SUBMITTED', 'AUTO_SUBMITTED', 'EVALUATED'] },
-      attemptType: 'REGULAR',
-    });
+    }).sort({ createdAt: -1 });
+
+    let attemptType: 'REGULAR' | 'REEXAM' = 'REGULAR';
+    let pendingReexam = null;
 
     if (completedAttempt) {
-      res.status(409).json({
-        success: false,
-        message: 'Regular exam already completed for this module. Re-exam must be authorized.',
-      });
-      return;
+      pendingReexam = await ReexamAuthorization.findOne({
+        studentId: student._id,
+        moduleId: module._id,
+        status: 'PENDING',
+      }).sort({ authorizedAt: -1 });
+
+      if (!pendingReexam) {
+        res.status(409).json({
+          success: false,
+          message: 'Exam already completed for this module. Re-exam must be authorized by administrator.',
+        });
+        return;
+      }
+      attemptType = 'REEXAM';
     }
 
     // Get settings for question distribution
@@ -344,7 +370,9 @@ export const startExam = async (req: AuthRequest, res: Response): Promise<void> 
       studentId: student._id,
       courseId: student.enrollment.courseId,
       moduleId: module._id,
-      attemptType: 'REGULAR',
+      attemptType,
+      reexamReason: pendingReexam?.reason,
+      reexamAuthorizationId: pendingReexam?._id,
       selectedQuestions: allQuestions.map((q) => ({
         questionId: q._id,
         section: q.section,
@@ -359,13 +387,25 @@ export const startExam = async (req: AuthRequest, res: Response): Promise<void> 
       attemptStatus: 'IN_PROGRESS',
     });
 
+    if (pendingReexam) {
+      pendingReexam.status = 'CONSUMED';
+      pendingReexam.attemptId = attempt._id as mongoose.Types.ObjectId;
+      await pendingReexam.save();
+    }
+
     await writeAuditLog({
       actorId: student.studentId,
       actorType: 'SYSTEM',
       action: 'EXAM_STARTED',
       entityType: 'ExamAttempt',
       entityId: attempt.attemptId,
-      newValues: { studentId: student.studentId, moduleId: module.moduleId, attemptType: 'REGULAR' },
+      reason: pendingReexam?.reason,
+      newValues: {
+        studentId: student.studentId,
+        moduleId: module.moduleId,
+        attemptType,
+        ...(pendingReexam ? { reexamReason: pendingReexam.reason } : {}),
+      },
     });
 
     res.status(201).json({
@@ -506,7 +546,7 @@ export const submitExam = async (req: AuthRequest, res: Response): Promise<void>
 };
 
 // Internal: evaluate objective questions
-async function evaluateObjective(attemptMongoId: string): Promise<void> {
+export async function evaluateObjective(attemptMongoId: string): Promise<void> {
   const attempt = await ExamAttempt.findById(attemptMongoId);
   if (!attempt) return;
 

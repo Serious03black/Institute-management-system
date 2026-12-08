@@ -24,6 +24,8 @@ export interface IExamAttempt extends Document {
   courseId: mongoose.Types.ObjectId;
   moduleId: mongoose.Types.ObjectId;
   attemptType: AttemptType;
+  reexamReason?: string;
+  reexamAuthorizationId?: mongoose.Types.ObjectId;
   questionBankVersion: number;
   selectedQuestions: ISelectedQuestion[];
   questionOrder: mongoose.Types.ObjectId[];
@@ -53,6 +55,8 @@ const ExamAttemptSchema = new Schema<IExamAttempt>(
     courseId: { type: Schema.Types.ObjectId, ref: 'Course', required: true },
     moduleId: { type: Schema.Types.ObjectId, ref: 'Module', required: true },
     attemptType: { type: String, enum: ['REGULAR', 'REEXAM'], default: 'REGULAR' },
+    reexamReason: { type: String, trim: true },
+    reexamAuthorizationId: { type: Schema.Types.ObjectId, ref: 'ReexamAuthorization' },
     questionBankVersion: { type: Number },
     selectedQuestions: [
       {
