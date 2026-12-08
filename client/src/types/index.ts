@@ -85,7 +85,60 @@ export interface Student {
   status: StudentStatus;
   cancellationDetails?: { cancelledAt: string; reason: string; cancelledBy: string };
   completionDetails?: { completedAt: string };
+  courseHistory?: CourseChangeHistory[];
   createdAt: string;
+}
+
+export interface CourseChangeHistory {
+  fromCourseId: string;
+  fromCourseTitle: string;
+  toCourseId: string;
+  toCourseTitle: string;
+  changedAt: string;
+  changedBy: string;
+  reason: string;
+  carriedOverModules: {
+    oldModuleId: string;
+    oldModuleTitle: string;
+    newModuleId: string;
+    newModuleTitle: string;
+    attemptId?: string;
+    totalMarks?: number;
+    maximumMarks?: number;
+    status?: string;
+  }[];
+  droppedModules: {
+    moduleId: string;
+    title: string;
+  }[];
+}
+
+export interface CourseChangePreview {
+  newCourse: { _id: string; courseId: string; title: string };
+  hasActiveAttempt: boolean;
+  moduleAnalysis: {
+    newModule: { _id: string; moduleId: string; title: string };
+    matchType: 'EXACT_MODULE' | 'COMMON_TITLE_CARRY_OVER' | 'COMMON_TITLE_NOT_ATTEMPTED' | 'NEW_MODULE';
+    matchedOldModule: { _id: string; moduleId: string; title: string } | null;
+    hasExamRecord: boolean;
+    carriedOverResult: {
+      status: string;
+      totalMarks: number | null;
+      maximumMarks: number | null;
+      passingMarks: number | null;
+      attemptId: string | null;
+      attemptStatus: string | null;
+    } | null;
+  }[];
+  droppedModules: {
+    _id: string;
+    moduleId: string;
+    title: string;
+    hasExamRecord: boolean;
+    resultStatus: string | null;
+    totalMarks: number | null;
+    maximumMarks: number | null;
+  }[];
 }
 
 export interface ExamCredential {
@@ -155,6 +208,8 @@ export interface ModuleResult {
   passingMarks: number;
   status: 'PENDING_REVIEW' | 'PASS' | 'FAIL';
   finalizedAt?: string;
+  isArchivedFromCourseChange?: boolean;
+  carriedOverFromCourseTitle?: string;
 }
 
 export interface QuestionBank {

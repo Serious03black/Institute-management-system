@@ -14,6 +14,8 @@ export interface IModuleResult extends Document {
   passingMarks: number;
   status: ResultStatus;
   finalizedAt?: Date;
+  isArchivedFromCourseChange?: boolean;
+  carriedOverFromCourseTitle?: string;
   updatedAt: Date;
   createdAt: Date;
 }
@@ -31,6 +33,8 @@ const ModuleResultSchema = new Schema<IModuleResult>(
     passingMarks: { type: Number, default: 40 },
     status: { type: String, enum: ['PENDING_REVIEW', 'PASS', 'FAIL'], default: 'PENDING_REVIEW' },
     finalizedAt: { type: Date },
+    isArchivedFromCourseChange: { type: Boolean, default: false },
+    carriedOverFromCourseTitle: { type: String },
   },
   { timestamps: true }
 );

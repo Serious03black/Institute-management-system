@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Search, Filter, Edit, XCircle, Eye, Download, UserCheck, GraduationCap } from 'lucide-react';
+import { Plus, Search, Filter, Edit, XCircle, Eye, Download, UserCheck, GraduationCap, ArrowLeftRight } from 'lucide-react';
 import { PageHeader, Badge, Card, Spinner, ErrorMessage } from '../../components/ui/Cards';
 import { Table, Pagination } from '../../components/ui/Table';
 import { Button } from '../../components/ui/Button';
@@ -12,6 +12,7 @@ import { format } from 'date-fns';
 import { AddStudentForm } from './AddStudentForm';
 import { EditStudentForm } from './EditStudentForm';
 import { StudentDetailModal } from './StudentDetailModal';
+import { ChangeCourseModal } from './ChangeCourseModal';
 
 const STATUS_COLORS: Record<string, 'success' | 'warning' | 'danger' | 'default'> = {
   CURRENT: 'success',
@@ -35,6 +36,7 @@ export function StudentsPage() {
   // Modals
   const [showAdd, setShowAdd] = useState(false);
   const [editStudent, setEditStudent] = useState<Student | null>(null);
+  const [changeCourseStudent, setChangeCourseStudent] = useState<Student | null>(null);
   const [viewStudent, setViewStudent] = useState<Student | null>(null);
   const [cancelStudent, setCancelStudent] = useState<Student | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -180,13 +182,22 @@ export function StudentsPage() {
             <Eye className="w-4 h-4" />
           </button>
           {s.status !== 'CANCELLED' && (
-            <button
-              onClick={() => setEditStudent(s)}
-              className="p-1.5 text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-colors"
-              title="Edit Record"
-            >
-              <Edit className="w-4 h-4" />
-            </button>
+            <>
+              <button
+                onClick={() => setEditStudent(s)}
+                className="p-1.5 text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-colors"
+                title="Edit Record"
+              >
+                <Edit className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setChangeCourseStudent(s)}
+                className="p-1.5 text-slate-400 hover:text-purple-400 hover:bg-purple-500/10 rounded-lg transition-colors"
+                title="Change Course"
+              >
+                <ArrowLeftRight className="w-4 h-4" />
+              </button>
+            </>
           )}
           {s.status === 'CURRENT' && (
             <button
@@ -329,7 +340,33 @@ export function StudentsPage() {
       )}
 
       {/* View Detail Modal */}
-      <StudentDetailModal student={viewStudent} onClose={() => setViewStudent(null)} />
+      <StudentDetailModal
+        student={viewStudent}
+        onClose={() => setViewStudent(null)}
+        onChangeCourse={
+          viewStudent && viewStudent.status !== 'CANCELLED'
+            ? () => {
+                const target = viewStudent;
+                setViewStudent(null);
+                setChangeCourseStudent(target);
+              }
+            : undefined
+        }
+      />
+
+      {/* Change Course Modal */}
+      {changeCourseStudent && (
+        <ChangeCourseModal
+          student={changeCourseStudent}
+          courses={courses}
+          faculties={faculties}
+          onClose={() => setChangeCourseStudent(null)}
+          onSuccess={() => {
+            setChangeCourseStudent(null);
+            fetchStudents();
+          }}
+        />
+      )}
 
       {/* Edit Student Modal */}
       {editStudent && (

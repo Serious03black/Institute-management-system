@@ -157,6 +157,7 @@ async function finalizeModuleResult(attemptMongoId: string, adminId: string): Pr
   await ModuleResult.findOneAndUpdate(
     { studentId: attempt.studentId, moduleId: attempt.moduleId },
     {
+      courseId: attempt.courseId,
       latestValidAttemptId: attempt._id,
       objectiveMarks,
       practicalMarks,
@@ -165,6 +166,7 @@ async function finalizeModuleResult(attemptMongoId: string, adminId: string): Pr
       passingMarks,
       status,
       finalizedAt: new Date(),
+      isArchivedFromCourseChange: false,
     },
     { upsert: true, new: true }
   );
@@ -209,7 +211,7 @@ export const getAllResults = async (req: AuthRequest, res: Response): Promise<vo
   try {
     const { page = 1, limit = 20, status } = req.query;
     const skip = (Number(page) - 1) * Number(limit);
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = { isArchivedFromCourseChange: { $ne: true } };
     if (status) filter.status = status;
     const [results, total] = await Promise.all([
       ModuleResult.find(filter)

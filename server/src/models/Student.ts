@@ -2,6 +2,30 @@ import mongoose, { Document, Schema } from 'mongoose';
 
 export type StudentStatus = 'CURRENT' | 'COMPLETED' | 'CANCELLED';
 
+export interface ICourseChangeHistory {
+  fromCourseId: mongoose.Types.ObjectId;
+  fromCourseTitle: string;
+  toCourseId: mongoose.Types.ObjectId;
+  toCourseTitle: string;
+  changedAt: Date;
+  changedBy: string;
+  reason: string;
+  carriedOverModules: {
+    oldModuleId: mongoose.Types.ObjectId;
+    oldModuleTitle: string;
+    newModuleId: mongoose.Types.ObjectId;
+    newModuleTitle: string;
+    attemptId?: string;
+    totalMarks?: number;
+    maximumMarks?: number;
+    status?: string;
+  }[];
+  droppedModules: {
+    moduleId: mongoose.Types.ObjectId;
+    title: string;
+  }[];
+}
+
 export interface IStudent extends Document {
   studentId: string;
   personalInfo: {
@@ -39,6 +63,7 @@ export interface IStudent extends Document {
   completionDetails?: {
     completedAt: Date;
   };
+  courseHistory?: ICourseChangeHistory[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -86,6 +111,35 @@ const StudentSchema = new Schema<IStudent>(
     completionDetails: {
       completedAt: { type: Date },
     },
+    courseHistory: [
+      {
+        fromCourseId: { type: Schema.Types.ObjectId, ref: 'Course' },
+        fromCourseTitle: { type: String },
+        toCourseId: { type: Schema.Types.ObjectId, ref: 'Course' },
+        toCourseTitle: { type: String },
+        changedAt: { type: Date, default: Date.now },
+        changedBy: { type: String },
+        reason: { type: String },
+        carriedOverModules: [
+          {
+            oldModuleId: { type: Schema.Types.ObjectId, ref: 'Module' },
+            oldModuleTitle: { type: String },
+            newModuleId: { type: Schema.Types.ObjectId, ref: 'Module' },
+            newModuleTitle: { type: String },
+            attemptId: { type: String },
+            totalMarks: { type: Number },
+            maximumMarks: { type: Number },
+            status: { type: String },
+          },
+        ],
+        droppedModules: [
+          {
+            moduleId: { type: Schema.Types.ObjectId, ref: 'Module' },
+            title: { type: String },
+          },
+        ],
+      },
+    ],
   },
   { timestamps: true }
 );

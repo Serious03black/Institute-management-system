@@ -44,6 +44,13 @@ export interface IExamAttempt extends Document {
     evaluatedAt: Date;
   };
   practicalEvaluationStatus: 'PENDING' | 'COMPLETED' | 'NOT_REQUIRED';
+  carriedOverFrom?: {
+    courseId: mongoose.Types.ObjectId;
+    courseTitle: string;
+    moduleId: mongoose.Types.ObjectId;
+    moduleTitle: string;
+    migratedAt: Date;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -102,6 +109,13 @@ const ExamAttemptSchema = new Schema<IExamAttempt>(
       type: String,
       enum: ['PENDING', 'COMPLETED', 'NOT_REQUIRED'],
       default: 'PENDING',
+    },
+    carriedOverFrom: {
+      courseId: { type: Schema.Types.ObjectId, ref: 'Course' },
+      courseTitle: { type: String },
+      moduleId: { type: Schema.Types.ObjectId, ref: 'Module' },
+      moduleTitle: { type: String },
+      migratedAt: { type: Date },
     },
   },
   { timestamps: true }

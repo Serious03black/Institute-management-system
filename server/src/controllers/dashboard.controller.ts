@@ -27,8 +27,8 @@ export const getDashboardSummary = async (_req: AuthRequest, res: Response): Pro
       Faculty.countDocuments({ status: 'ACTIVE' }),
       Course.countDocuments({ status: 'ACTIVE' }),
       Batch.countDocuments({ status: 'ACTIVE' }),
-      ModuleResult.countDocuments({ status: 'PASS' }),
-      ModuleResult.countDocuments({ status: 'FAIL' }),
+      ModuleResult.countDocuments({ status: 'PASS', isArchivedFromCourseChange: { $ne: true } }),
+      ModuleResult.countDocuments({ status: 'FAIL', isArchivedFromCourseChange: { $ne: true } }),
     ]);
 
     // Students with pending exams (modules not yet attempted)

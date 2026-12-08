@@ -112,71 +112,109 @@ function CheckResultsTab() {
             </div>
           </Card>
 
-          {results.results.length === 0 ? (
+          {results.results.filter((r) => !r.isArchivedFromCourseChange).length === 0 ? (
             <div className="text-center py-12 text-slate-500 text-xs rounded-2xl bg-white/[0.02] border border-white/5">
               No finalized exam results recorded for this student yet.
             </div>
           ) : (
             <div className="grid sm:grid-cols-2 gap-4">
-              {results.results.map((result) => {
-                const mod = result.moduleId as { title: string; moduleId: string };
-                const pct = result.maximumMarks > 0 ? Math.round((result.totalMarks / result.maximumMarks) * 100) : 0;
-                const isPass = result.status === 'PASS';
-                return (
-                  <Card key={result._id} className="p-5 flex flex-col justify-between">
-                    <div>
-                      <div className="flex justify-between items-start mb-3">
-                        <div>
-                          <h4 className="font-bold text-white text-sm font-heading">{mod?.title || 'Module'}</h4>
-                          <span className="font-mono text-[10px] text-slate-400">{mod?.moduleId}</span>
+              {results.results
+                .filter((r) => !r.isArchivedFromCourseChange)
+                .map((result) => {
+                  const mod = result.moduleId as { title: string; moduleId: string };
+                  const pct = result.maximumMarks > 0 ? Math.round((result.totalMarks / result.maximumMarks) * 100) : 0;
+                  const isPass = result.status === 'PASS';
+                  return (
+                    <Card key={result._id} className="p-5 flex flex-col justify-between">
+                      <div>
+                        <div className="flex justify-between items-start mb-3 gap-2">
+                          <div>
+                            <h4 className="font-bold text-white text-sm font-heading">{mod?.title || 'Module'}</h4>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span className="font-mono text-[10px] text-slate-400">{mod?.moduleId}</span>
+                              {result.carriedOverFromCourseTitle && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                                  Carried over from {result.carriedOverFromCourseTitle}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <Badge variant={isPass ? 'success' : result.status === 'FAIL' ? 'danger' : 'warning'} dot>
+                            {result.status}
+                          </Badge>
                         </div>
-                        <Badge variant={isPass ? 'success' : result.status === 'FAIL' ? 'danger' : 'warning'} dot>
-                          {result.status}
-                        </Badge>
+
+                        <div className="space-y-2 text-xs bg-white/[0.02] p-3.5 rounded-xl border border-white/5">
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Objective Marks:</span>
+                            <span className="font-semibold text-white">{result.objectiveMarks}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Practical Evaluation:</span>
+                            <span className="font-semibold text-white">{result.practicalMarks}</span>
+                          </div>
+                          <div className="flex justify-between border-t border-white/5 pt-2">
+                            <span className="text-slate-300 font-semibold">Total Score:</span>
+                            <span className={`font-extrabold text-sm ${isPass ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {result.totalMarks} / {result.maximumMarks}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Passing Threshold:</span>
+                            <span className="text-slate-400">{result.passingMarks}</span>
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="space-y-2 text-xs bg-white/[0.02] p-3.5 rounded-xl border border-white/5">
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Objective Marks:</span>
-                          <span className="font-semibold text-white">{result.objectiveMarks}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Practical Evaluation:</span>
-                          <span className="font-semibold text-white">{result.practicalMarks}</span>
-                        </div>
-                        <div className="flex justify-between border-t border-white/5 pt-2">
-                          <span className="text-slate-300 font-semibold">Total Score:</span>
-                          <span className={`font-extrabold text-sm ${isPass ? 'text-emerald-400' : 'text-rose-400'}`}>
-                            {result.totalMarks} / {result.maximumMarks}
+                      {/* Progress Gauge */}
+                      <div className="mt-4 pt-3 border-t border-white/5">
+                        <div className="flex justify-between text-[11px] mb-1.5">
+                          <span className="text-slate-400">Percentage Attained</span>
+                          <span className={`font-bold ${isPass ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {pct}%
                           </span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Passing Threshold:</span>
-                          <span className="text-slate-400">{result.passingMarks}</span>
+                        <div className="h-2 bg-slate-950 rounded-full overflow-hidden p-0.5 border border-white/5">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              isPass ? 'bg-gradient-to-r from-emerald-500 to-teal-400' : 'bg-rose-500'
+                            }`}
+                            style={{ width: `${Math.min(pct, 100)}%` }}
+                          />
                         </div>
                       </div>
-                    </div>
+                    </Card>
+                  );
+                })}
+            </div>
+          )}
 
-                    {/* Progress Gauge */}
-                    <div className="mt-4 pt-3 border-t border-white/5">
-                      <div className="flex justify-between text-[11px] mb-1.5">
-                        <span className="text-slate-400">Percentage Attained</span>
-                        <span className={`font-bold ${isPass ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {pct}%
-                        </span>
-                      </div>
-                      <div className="h-2 bg-slate-950 rounded-full overflow-hidden p-0.5 border border-white/5">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            isPass ? 'bg-gradient-to-r from-emerald-500 to-teal-400' : 'bg-rose-500'
-                          }`}
-                          style={{ width: `${Math.min(pct, 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
+          {results.results.some((r) => r.isArchivedFromCourseChange) && (
+            <div className="pt-3 border-t border-white/5 space-y-3">
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                Archived Results From Previous Course(s)
+              </p>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {results.results
+                  .filter((r) => r.isArchivedFromCourseChange)
+                  .map((result) => {
+                    const mod = result.moduleId as { title: string; moduleId: string };
+                    return (
+                      <Card key={result._id} className="p-4 opacity-75 flex items-center justify-between text-xs">
+                        <div>
+                          <p className="font-semibold text-slate-200">{mod?.title || 'Module'}</p>
+                          <p className="text-[11px] text-slate-500 font-mono">{mod?.moduleId}</p>
+                        </div>
+                        <div className="text-right">
+                          <Badge variant={result.status === 'PASS' ? 'success' : 'danger'}>{result.status}</Badge>
+                          <p className="text-slate-300 font-mono mt-1">
+                            {result.totalMarks} / {result.maximumMarks}
+                          </p>
+                        </div>
+                      </Card>
+                    );
+                  })}
+              </div>
             </div>
           )}
         </div>
